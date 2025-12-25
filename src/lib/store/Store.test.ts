@@ -80,15 +80,21 @@ describe('BanannotateStore', () => {
     })
 
     it('should delete a page', async () => {
-      const file = createMockImageFile()
-      const asset = await loadImageFromFile(file)
-      const pageId = store.addPage(asset)
+      const file1 = createMockImageFile()
+      const file2 = createMockImageFile()
+      const asset1 = await loadImageFromFile(file1)
+      const asset2 = await loadImageFromFile(file2)
+      
+      const pageId1 = store.addPage(asset1)
+      const pageId2 = store.addPage(asset2)
 
-      store.deletePage(pageId)
+      store.deletePage(pageId1)
 
       const doc = store.getSnapshot()
-      expect(doc.pages).toHaveLength(0)
-      expect(doc.activePageId).toBe('')
+      expect(doc.pages).toHaveLength(1)
+      expect(doc.activePageId).toBe(pageId2)
+      
+      revokeImageAsset(asset2)
     })
 
     it('should prevent deleting the last page', async () => {
@@ -382,7 +388,7 @@ describe('BanannotateStore', () => {
   })
 
   describe('React Integration', () => {
-    it('should notify subscribers on state changes', () => {
+    it('should notify subscribers on state changes', async () => {
       let notified = false
       const unsubscribe = store.subscribe(() => {
         notified = true
@@ -390,29 +396,27 @@ describe('BanannotateStore', () => {
 
       // Trigger a state change
       const file = createMockImageFile()
-      loadImageFromFile(file).then(asset => {
-        store.addPage(asset)
-        expect(notified).toBe(true)
-        revokeImageAsset(asset)
-      })
+      const asset = await loadImageFromFile(file)
+      store.addPage(asset)
+      expect(notified).toBe(true)
+      revokeImageAsset(asset)
 
       unsubscribe()
     })
 
-    it('should allow unsubscribing', () => {
+    it('should allow unsubscribing', async () => {
       let callCount = 0
       const unsubscribe = store.subscribe(() => {
         callCount++
       })
 
       const file = createMockImageFile()
-      loadImageFromFile(file).then(asset => {
-        store.addPage(asset)
-        unsubscribe()
-        store.addPage(asset)
-        expect(callCount).toBe(1)
-        revokeImageAsset(asset)
-      })
+      const asset = await loadImageFromFile(file)
+      store.addPage(asset)
+      unsubscribe()
+      store.addPage(asset)
+      expect(callCount).toBe(1)
+      revokeImageAsset(asset)
     })
   })
 })

@@ -18,11 +18,9 @@ function createMockImageFile(width = 100, height = 100, type = 'image/png', size
 }
 
 // Helper to mock createImageBitmap with custom dimensions
+// Overrides the global mock from setup.ts
 function mockImageBitmap(width: number, height: number) {
   global.createImageBitmap = vi.fn(async () => {
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
     return {
       width,
       height,
@@ -31,8 +29,10 @@ function mockImageBitmap(width: number, height: number) {
   })
 }
 
-// Default mock
-mockImageBitmap(100, 100)
+// Reset to default before each test
+beforeEach(() => {
+  mockImageBitmap(100, 100)
+})
 
 describe('ImageAssets', () => {
   describe('loadImageFromFile', () => {

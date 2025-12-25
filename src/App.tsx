@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { BanannotateStore } from './lib/store/Store'
 import { useStore } from './lib/store/useStore'
-import { loadImageFromFile } from './lib/store/ImageAssets'
+import { canInteractWithShapes } from './lib/store/helpers'
+import { PageNavigation } from './components/PageNavigation'
+import { ImageUpload } from './components/ImageUpload'
+import { AnnotationToggle } from './components/AnnotationToggle'
 import type { CircleShape } from './lib/store/types'
 
 /**
- * Phase 1 Test App
- * Demonstrates store functionality: add pages, add shapes, selection, etc.
+ * Phase 2 App
+ * Demonstrates page management, image upload, and annotation toggle
  */
 function App() {
   const [store] = useState(() => new BanannotateStore())
@@ -14,24 +17,16 @@ function App() {
 
   const activePage = store.getActivePage()
   const selectedShapes = store.getSelectedShapes()
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (!files || files.length === 0) return
-
-    try {
-      for (const file of Array.from(files)) {
-        const asset = await loadImageFromFile(file)
-        store.addPage(asset)
-      }
-    } catch (error) {
-      alert(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`)
-    }
-  }
+  const canInteract = canInteractWithShapes(store)
 
   const handleAddCircle = () => {
     if (!activePage) {
       alert('Please upload an image first')
+      return
+    }
+
+    if (!canInteract) {
+      alert('Annotations are hidden. Turn them on to add shapes.')
       return
     }
 
@@ -49,6 +44,10 @@ function App() {
   }
 
   const handleSelectShape = (shapeId: string) => {
+    if (!canInteract) {
+      return  // Prevent selection when annotations are hidden
+    }
+
     const currentSelection = store.getSelection()
     if (currentSelection.includes(shapeId)) {
       // Deselect if already selected
@@ -60,24 +59,18 @@ function App() {
   }
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
-      <h1>Banannotate - Phase 1 Test</h1>
+    <div style={{ padding: '2rem', maxWidth: '1000px', margin: '0 auto' }}>
+      <h1>Banannotate - Phase 2: Page Management</h1>
       
+      {/* Page Navigation */}
       <div style={{ marginBottom: '2rem' }}>
-        <h2>Store Status</h2>
-        <p>Total Pages: {doc.pages.length}</p>
-        <p>Active Page ID: {doc.activePageId || 'None'}</p>
-        <p>Selected Shapes: {doc.selection.length}</p>
+        <PageNavigation store={store} />
       </div>
 
+      {/* Image Upload */}
       <div style={{ marginBottom: '2rem' }}>
-        <h2>Upload Image</h2>
-        <input
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          multiple
-          onChange={handleFileUpload}
-        />
+        <h2>Upload Images</h2>
+        <ImageUpload store={store} />
       </div>
 
       {activePage && (
@@ -111,35 +104,48 @@ function App() {
             </div>
           )}
           
-          <div style={{ marginTop: '1rem' }}>
-            <button onClick={handleAddCircle}>Add Circle</button>
+          <div style={{ marginTop: '1rem', display: 'flex', gap: '1rem', alignItems: 'center' }}>
+            <AnnotationToggle store={store} />
             <button 
-              onClick={() => store.setAnnotationsVisible(activePage.id, !activePage.annotationsVisible)}
+              onClick={handleAddCircle}
+              disabled={!canInteract}
+              style={{
+                opacity: canInteract ? 1 : 0.5,
+                cursor: canInteract ? 'pointer' : 'not-allowed'
+              }}
             >
-              Toggle Annotations ({activePage.annotationsVisible ? 'ON' : 'OFF'})
+              Add Circle
             </button>
           </div>
 
           {activePage.shapes.length > 0 && (
             <div style={{ marginTop: '1rem', textAlign: 'left' }}>
-              <h3>Shapes:</h3>
-              <ul>
-                {activePage.shapes.map(shape => (
-                  <li 
-                    key={shape.id}
-                    style={{
-                      cursor: 'pointer',
-                      backgroundColor: selectedShapes.some(s => s.id === shape.id) ? '#646cff' : 'transparent',
-                      padding: '0.5rem',
-                      margin: '0.25rem 0'
-                    }}
-                    onClick={() => handleSelectShape(shape.id)}
-                  >
-                    {shape.type} - {shape.id}
-                    {shape.type === 'circle' && ` (cx: ${shape.cx}, cy: ${shape.cy}, r: ${shape.r})`}
-                  </li>
-                ))}
-              </ul>
+              <h3>Shapes ({activePage.shapes.length}):</h3>
+              {!canInteract && (
+                <p style={{ fontStyle: 'italic', color: '#666' }}>
+                  Annotations are hidden. Turn them on to see and interact with shapes.
+                </p>
+              )}
+              {canInteract && (
+                <ul>
+                  {activePage.shapes.map(shape => (
+                    <li 
+                      key={shape.id}
+                      style={{
+                        cursor: 'pointer',
+                        backgroundColor: selectedShapes.some(s => s.id === shape.id) ? '#646cff' : 'transparent',
+                        padding: '0.5rem',
+                        margin: '0.25rem 0',
+                        borderRadius: '4px'
+                      }}
+                      onClick={() => handleSelectShape(shape.id)}
+                    >
+                      {shape.type} - {shape.id}
+                      {shape.type === 'circle' && ` (cx: ${shape.cx}, cy: ${shape.cy}, r: ${shape.r})`}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 
@@ -158,34 +164,14 @@ function App() {
         </div>
       )}
 
-      {doc.pages.length > 1 && (
-        <div style={{ marginTop: '2rem' }}>
-          <h2>Page Navigation</h2>
-          <button 
-            onClick={() => {
-              const currentIndex = doc.pages.findIndex(p => p.id === doc.activePageId)
-              if (currentIndex > 0) {
-                store.setActivePage(doc.pages[currentIndex - 1].id)
-              }
-            }}
-          >
-            Previous Page
-          </button>
-          <span style={{ margin: '0 1rem' }}>
-            Page {doc.pages.findIndex(p => p.id === doc.activePageId) + 1} of {doc.pages.length}
-          </span>
-          <button 
-            onClick={() => {
-              const currentIndex = doc.pages.findIndex(p => p.id === doc.activePageId)
-              if (currentIndex < doc.pages.length - 1) {
-                store.setActivePage(doc.pages[currentIndex + 1].id)
-              }
-            }}
-          >
-            Next Page
-          </button>
-        </div>
-      )}
+      {/* Debug info */}
+      <div style={{ marginTop: '2rem', padding: '1rem', backgroundColor: '#f0f0f0', borderRadius: '8px', fontSize: '0.9rem' }}>
+        <h3 style={{ marginTop: 0 }}>Debug Info</h3>
+        <p>Total Pages: {doc.pages.length}</p>
+        <p>Active Page ID: {doc.activePageId || 'None'}</p>
+        <p>Selected Shapes: {doc.selection.length}</p>
+        <p>Can Interact with Shapes: {canInteract ? 'Yes' : 'No'}</p>
+      </div>
     </div>
   )
 }

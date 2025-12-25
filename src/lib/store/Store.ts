@@ -133,6 +133,26 @@ export class BanannotateStore {
   }
 
   /**
+   * Navigate to the next page
+   */
+  nextPage(): void {
+    const currentIndex = this.state.pages.findIndex(p => p.id === this.state.activePageId)
+    if (currentIndex < this.state.pages.length - 1) {
+      this.setActivePage(this.state.pages[currentIndex + 1].id)
+    }
+  }
+
+  /**
+   * Navigate to the previous page
+   */
+  prevPage(): void {
+    const currentIndex = this.state.pages.findIndex(p => p.id === this.state.activePageId)
+    if (currentIndex > 0) {
+      this.setActivePage(this.state.pages[currentIndex - 1].id)
+    }
+  }
+
+  /**
    * Replace the image on a page
    */
   replacePageImage(pageId: string, image: ImageAsset): void {
