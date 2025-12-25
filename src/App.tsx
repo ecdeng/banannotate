@@ -1,76 +1,66 @@
-import { useState } from 'react'
+import { useState, memo } from 'react'
 import { BanannotateStore } from './lib/store/Store'
 import { useStore } from './lib/store/useStore'
 import { canInteractWithShapes } from './lib/store/helpers'
+import { Editor } from './lib/editor/Editor'
 import { PageNavigation } from './components/PageNavigation'
 import { ImageUpload } from './components/ImageUpload'
 import { AnnotationToggle } from './components/AnnotationToggle'
-import type { CircleShape } from './lib/store/types'
+import { AnnotationCanvas } from './lib/renderer/SvgRenderer'
+import { Toolbar } from './components/Toolbar'
+import { TextInput } from './components/TextInput'
 
 /**
- * Phase 2 App
- * Demonstrates page management, image upload, and annotation toggle
+ * Phase 5 App
+ * Demonstrates tool state machines and editor integration
  */
 function App() {
   const [store] = useState(() => new BanannotateStore())
+  const [editor] = useState(() => new Editor(store))
+  
+  // Subscribe ONLY to page changes (not shape changes) to detect when pages are added
+  // We need this to re-render when a page is first added
   const doc = useStore(store)
-
+  const activePageId = doc.activePageId
+  const pagesCount = doc.pages.length
+  
+  // Get active page - this will update when activePageId changes
   const activePage = store.getActivePage()
   const selectedShapes = store.getSelectedShapes()
   const canInteract = canInteractWithShapes(store)
-
-  const handleAddCircle = () => {
-    if (!activePage) {
-      alert('Please upload an image first')
-      return
-    }
-
-    if (!canInteract) {
-      alert('Annotations are hidden. Turn them on to add shapes.')
-      return
-    }
-
-    const circle: CircleShape = {
-      id: `circle-${Date.now()}`,
-      type: 'circle',
-      cx: 100,
-      cy: 100,
-      r: 50,
-      color: '#ff0000',
-      strokeWidth: 4
-    }
-
-    store.addShape(activePage.id, circle)
-  }
-
-  const handleSelectShape = (shapeId: string) => {
-    if (!canInteract) {
-      return  // Prevent selection when annotations are hidden
-    }
-
-    const currentSelection = store.getSelection()
-    if (currentSelection.includes(shapeId)) {
-      // Deselect if already selected
-      store.setSelection(currentSelection.filter(id => id !== shapeId))
-    } else {
-      // Add to selection
-      store.setSelection([...currentSelection, shapeId])
-    }
-  }
+  const editingTextId = editor.getEditingTextId()
+  const editingTextShape = editingTextId 
+    ? activePage?.shapes.find(s => s.id === editingTextId && s.type === 'text')
+    : null
+  
+  // Debug: Log when pages change
+  console.log('App render', {
+    activePageId,
+    pagesCount,
+    hasActivePage: !!activePage,
+    hasImage: !!activePage?.image
+  })
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '1000px', margin: '0 auto' }}>
-      <h1>Banannotate - Phase 2: Page Management</h1>
+    <div 
+      style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}
+      onKeyDown={(e) => editor.handleKeyboardEvent(e)}
+      onKeyUp={(e) => editor.handleKeyboardEvent(e)}
+    >
+      <h1>Banannotate - Phase 5: Tool State Machines</h1>
+      
+      {/* Toolbar */}
+      <Toolbar editor={editor} />
       
       {/* Page Navigation */}
       <div style={{ marginBottom: '2rem' }}>
         <PageNavigation store={store} />
       </div>
 
-      {/* Image Upload */}
+      {/* Image Upload - Memoized to prevent re-renders on shape updates */}
       <div style={{ marginBottom: '2rem' }}>
         <h2>Upload Images</h2>
-        <ImageUpload store={store} />
+        <MemoizedImageUpload store={store} />
       </div>
 
       {activePage && (
@@ -79,99 +69,115 @@ function App() {
           <p>Image: {activePage.image ? `${activePage.image.width}x${activePage.image.height}` : 'None'}</p>
           <p>Shapes: {activePage.shapes.length}</p>
           <p>Annotations Visible: {activePage.annotationsVisible ? 'Yes' : 'No'}</p>
+          <p>Current Tool: {editor.getCurrentTool()}</p>
           
-          {/* Basic image display for Phase 1 testing */}
-          {activePage.image && (
-            <div style={{ 
-              marginTop: '1rem', 
-              border: '1px solid #ccc', 
-              padding: '1rem',
-              backgroundColor: '#f5f5f5',
-              display: 'inline-block'
-            }}>
-              <img 
-                src={activePage.image.src} 
-                alt="Uploaded image"
-                style={{ 
-                  maxWidth: '400px', 
-                  maxHeight: '300px',
-                  display: 'block'
-                }}
-              />
-              <p style={{ marginTop: '0.5rem', fontSize: '0.9em', color: '#666' }}>
-                {activePage.image.width} × {activePage.image.height}px
-              </p>
-            </div>
-          )}
+          {/* Annotation Canvas with SVG renderer */}
+          <div style={{ marginTop: '1rem', position: 'relative' }}>
+            <AnnotationCanvas store={store} editor={editor} />
+            
+            {/* Text input overlay for editing text shapes */}
+            {editingTextShape && editingTextShape.type === 'text' && (
+              <TextInput editor={editor} shape={editingTextShape} />
+            )}
+          </div>
           
           <div style={{ marginTop: '1rem', display: 'flex', gap: '1rem', alignItems: 'center' }}>
             <AnnotationToggle store={store} />
-            <button 
-              onClick={handleAddCircle}
-              disabled={!canInteract}
-              style={{
-                opacity: canInteract ? 1 : 0.5,
-                cursor: canInteract ? 'pointer' : 'not-allowed'
-              }}
-            >
-              Add Circle
-            </button>
           </div>
 
-          {activePage.shapes.length > 0 && (
-            <div style={{ marginTop: '1rem', textAlign: 'left' }}>
-              <h3>Shapes ({activePage.shapes.length}):</h3>
-              {!canInteract && (
-                <p style={{ fontStyle: 'italic', color: '#666' }}>
-                  Annotations are hidden. Turn them on to see and interact with shapes.
-                </p>
-              )}
-              {canInteract && (
-                <ul>
-                  {activePage.shapes.map(shape => (
-                    <li 
-                      key={shape.id}
-                      style={{
-                        cursor: 'pointer',
-                        backgroundColor: selectedShapes.some(s => s.id === shape.id) ? '#646cff' : 'transparent',
-                        padding: '0.5rem',
-                        margin: '0.25rem 0',
-                        borderRadius: '4px'
-                      }}
-                      onClick={() => handleSelectShape(shape.id)}
-                    >
-                      {shape.type} - {shape.id}
-                      {shape.type === 'circle' && ` (cx: ${shape.cx}, cy: ${shape.cy}, r: ${shape.r})`}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
+          {/* Shapes list - wrapped in component that subscribes to updates */}
+          <ShapesList 
+            canInteract={canInteract}
+            store={store}
+          />
 
           {selectedShapes.length > 0 && (
             <div style={{ marginTop: '1rem' }}>
-              <h3>Selected Shapes:</h3>
-              <button onClick={() => {
-                selectedShapes.forEach(shape => {
-                  store.deleteShape(activePage.id, shape.id)
-                })
-              }}>
-                Delete Selected ({selectedShapes.length})
-              </button>
+              <h3>Selected Shapes ({selectedShapes.length}):</h3>
+              <p>Press Delete or Backspace to remove selected shapes</p>
             </div>
           )}
         </div>
       )}
 
-      {/* Debug info */}
-      <div style={{ marginTop: '2rem', padding: '1rem', backgroundColor: '#f0f0f0', borderRadius: '8px', fontSize: '0.9rem' }}>
-        <h3 style={{ marginTop: 0 }}>Debug Info</h3>
-        <p>Total Pages: {doc.pages.length}</p>
-        <p>Active Page ID: {doc.activePageId || 'None'}</p>
-        <p>Selected Shapes: {doc.selection.length}</p>
-        <p>Can Interact with Shapes: {canInteract ? 'Yes' : 'No'}</p>
-      </div>
+      {/* Debug info - wrapped in component that subscribes to updates */}
+      <DebugInfo store={store} canInteract={canInteract} />
+    </div>
+  )
+}
+
+// Memoized ImageUpload - only re-renders when store reference changes
+const MemoizedImageUpload = memo(ImageUpload, (prevProps, nextProps) => {
+  // Only re-render if store instance changes (which it never should)
+  return prevProps.store === nextProps.store
+})
+
+MemoizedImageUpload.displayName = 'MemoizedImageUpload'
+
+// ShapesList - subscribes to store updates to show current shapes
+function ShapesList({ 
+  canInteract, 
+  store 
+}: { 
+  canInteract: boolean
+  store: BanannotateStore
+}) {
+  // Subscribe to store to get reactive updates
+  const doc = useStore(store)
+  const currentShapes = store.getActivePage()?.shapes || []
+  
+  if (currentShapes.length === 0) return null
+  
+  return (
+    <div style={{ marginTop: '1rem', textAlign: 'left' }}>
+      <h3>Shapes ({currentShapes.length}):</h3>
+      {!canInteract && (
+        <p style={{ fontStyle: 'italic', color: '#666' }}>
+          Annotations are hidden. Turn them on to see and interact with shapes.
+        </p>
+      )}
+      {canInteract && (
+        <ul>
+          {currentShapes.map(shape => (
+            <li 
+              key={shape.id}
+              style={{
+                cursor: 'pointer',
+                backgroundColor: doc.selection.includes(shape.id) ? '#646cff' : 'transparent',
+                padding: '0.5rem',
+                margin: '0.25rem 0',
+                borderRadius: '4px'
+              }}
+            >
+              {shape.type} - {shape.id}
+              {shape.type === 'circle' && ` (cx: ${shape.cx}, cy: ${shape.cy}, r: ${shape.r})`}
+              {shape.type === 'arrow' && ` (x1: ${shape.x1}, y1: ${shape.y1}, x2: ${shape.x2}, y2: ${shape.y2})`}
+              {shape.type === 'text' && ` (x: ${shape.x}, y: ${shape.y}, content: "${shape.content}")`}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+// DebugInfo - subscribes to store updates
+function DebugInfo({ 
+  store, 
+  canInteract 
+}: { 
+  store: BanannotateStore
+  canInteract: boolean
+}) {
+  const doc = useStore(store)
+  
+  return (
+    <div style={{ marginTop: '2rem', padding: '1rem', backgroundColor: '#f0f0f0', borderRadius: '8px', fontSize: '0.9rem' }}>
+      <h3 style={{ marginTop: 0 }}>Debug Info</h3>
+      <p>Total Pages: {doc.pages.length}</p>
+      <p>Active Page ID: {doc.activePageId || 'None'}</p>
+      <p>Selected Shapes: {doc.selection.length}</p>
+      <p>Can Interact with Shapes: {canInteract ? 'Yes' : 'No'}</p>
     </div>
   )
 }

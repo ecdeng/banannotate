@@ -7,7 +7,7 @@ import { vi } from 'vitest'
 
 // Mock createImageBitmap (not available in jsdom)
 // This provides a default implementation that can be overridden in individual tests
-global.createImageBitmap = vi.fn(async (file: File | Blob): Promise<ImageBitmap> => {
+;(globalThis as any).createImageBitmap = vi.fn(async (_file: File | Blob): Promise<ImageBitmap> => {
   // Default mock: return 100x100 image
   return {
     width: 100,
@@ -20,13 +20,13 @@ global.createImageBitmap = vi.fn(async (file: File | Blob): Promise<ImageBitmap>
 const blobUrls = new Map<string, string>()
 let blobUrlCounter = 0
 
-global.URL.createObjectURL = vi.fn((blob: Blob): string => {
+;(globalThis as any).URL.createObjectURL = vi.fn((_blob: Blob): string => {
   const url = `blob:http://localhost:5173/test-${blobUrlCounter++}`
   blobUrls.set(url, url)
   return url
 })
 
-global.URL.revokeObjectURL = vi.fn((url: string): void => {
+;(globalThis as any).URL.revokeObjectURL = vi.fn((url: string): void => {
   blobUrls.delete(url)
 })
 
