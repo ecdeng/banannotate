@@ -43,47 +43,58 @@ export class ArrowTool extends BaseTool {
   }
 
   override onPointerMove(e: ToolPointerEvent): void {
-    if (this.state !== 'creating' || !this.startPoint) {
+    if (this.state !== 'creating' || !this.startPoint || !this.tempShapeId) {
       return
     }
 
     const imagePoint = this.editor.screenToImage(e.point)
-    const page = this.editor.store.getActivePage()
-    if (!page || !this.tempShapeId) return
 
-    // Update arrow end point
-    this.editor.store.updateShape(page.id, this.tempShapeId, {
-      x2: imagePoint.x,
-      y2: imagePoint.y
-    })
+    // Use CSS transform for smooth arrow endpoint movement (no store updates!)
+    this.editor.setArrowEndpointTransform(this.tempShapeId, imagePoint.x, imagePoint.y)
   }
 
-  override onPointerUp(_e: ToolPointerEvent): void {
+  override onPointerUp(e: ToolPointerEvent): void {
     if (this.state === 'creating') {
       const page = this.editor.store.getActivePage()
-      if (page && this.tempShapeId) {
-        const shape = page.shapes.find(s => s.id === this.tempShapeId)
-        if (shape && shape.type === 'arrow') {
-          // Check if arrow has meaningful length
-          const dx = shape.x2 - shape.x1
-          const dy = shape.y2 - shape.y1
-          const length = Math.sqrt(dx * dx + dy * dy)
+      if (page && this.tempShapeId && this.startPoint) {
+        // Get final endpoint position
+        const imagePoint = this.editor.screenToImage(e.point)
 
-          if (length < 10) {
-            // Remove arrow if too short
-            this.editor.store.deleteShape(page.id, this.tempShapeId)
-          } else {
-            // Commit the arrow
-            this.editor.store.setSelection([this.tempShapeId])
-          }
+        // Calculate arrow length BEFORE updating store
+        // (to avoid reading stale data due to RAF batching)
+        const dx = imagePoint.x - this.startPoint.x
+        const dy = imagePoint.y - this.startPoint.y
+        const length = Math.sqrt(dx * dx + dy * dy)
+
+        if (length < 10) {
+          // Remove arrow if too short
+          this.editor.store.deleteShape(page.id, this.tempShapeId)
+          this.editor.clearShapeTransform(this.tempShapeId)
+        } else {
+          // Commit final endpoint to store
+          this.editor.store.updateShape(page.id, this.tempShapeId, {
+            x2: imagePoint.x,
+            y2: imagePoint.y
+          })
+
+          // Select the newly created arrow
+          this.editor.store.setSelection([this.tempShapeId!])
+
+          // Defer clearing transform until AFTER store update renders
+          // This prevents flickering between old and new position
+          const shapeIdToClean = this.tempShapeId
+          requestAnimationFrame(() => {
+            this.editor.clearShapeTransform(shapeIdToClean)
+          })
         }
+
         this.editor.commitTransaction()
       }
 
       this.tempShapeId = null
       this.startPoint = null
       this.setState('idle')
-      
+
       // Return to select tool after creating
       this.editor.setTool('select')
     }

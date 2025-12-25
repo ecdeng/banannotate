@@ -398,6 +398,10 @@ describe('BanannotateStore', () => {
       const file = createMockImageFile()
       const asset = await loadImageFromFile(file)
       store.addPage(asset)
+      
+      // Wait for batched notification (requestAnimationFrame)
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      
       expect(notified).toBe(true)
       revokeImageAsset(asset)
 
@@ -413,8 +417,16 @@ describe('BanannotateStore', () => {
       const file = createMockImageFile()
       const asset = await loadImageFromFile(file)
       store.addPage(asset)
+      
+      // Wait for batched notification (requestAnimationFrame)
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      
       unsubscribe()
       store.addPage(asset)
+      
+      // Wait for second batched notification
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      
       expect(callCount).toBe(1)
       revokeImageAsset(asset)
     })

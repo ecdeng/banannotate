@@ -16,7 +16,7 @@ export class SelectTool extends BaseTool {
   private draggedShape: Shape | null = null
   private draggedHandle: { shapeId: string; handleId: string } | null = null
   private initialShapeState: Shape | null = null
-  private initialShapePositions: Map<string, { x: number; y: number }> = new Map()
+  private initialShapePositions: Map<string, { x: number; y: number; x1?: number; y1?: number; x2?: number; y2?: number }> = new Map()
 
   override onPointerDown(e: ToolPointerEvent): void {
     const page = this.editor.store.getActivePage()
@@ -75,11 +75,16 @@ export class SelectTool extends BaseTool {
           if (s.type === 'circle') {
             this.initialShapePositions.set(s.id, { x: s.cx, y: s.cy })
           } else if (s.type === 'arrow') {
-            // Store center point for arrows
+            // Store both endpoints for arrows to avoid reading stale state during movement
             this.initialShapePositions.set(s.id, { 
-              x: (s.x1 + s.x2) / 2, 
-              y: (s.y1 + s.y2) / 2 
-            })
+              x: (s.x1 + s.x2) / 2, // Store center
+              y: (s.y1 + s.y2) / 2,
+              // Also store endpoints for accurate delta calculation
+              x1: s.x1,
+              y1: s.y1,
+              x2: s.x2,
+              y2: s.y2
+            } as any)
           } else if (s.type === 'text') {
             this.initialShapePositions.set(s.id, { x: s.x, y: s.y })
           }
@@ -114,13 +119,11 @@ export class SelectTool extends BaseTool {
       const deltaX = imagePoint.x - this.startPoint.x
       const deltaY = imagePoint.y - this.startPoint.y
 
-      // Move all selected shapes from their initial positions
+      // Use CSS transforms for smooth dragging (GPU-accelerated, no layout thrashing)
+      // Only apply visual transform, don't update store until mouse up
       const selectedShapes = this.editor.store.getSelectedShapes()
       selectedShapes.forEach(shape => {
-        const initialPos = this.initialShapePositions.get(shape.id)
-        if (initialPos) {
-          this.moveShapeToPosition(shape, initialPos.x + deltaX, initialPos.y + deltaY)
-        }
+        this.editor.setShapeTransform(shape.id, deltaX, deltaY)
       })
     }
 
@@ -131,14 +134,66 @@ export class SelectTool extends BaseTool {
       const shape = page.shapes.find(s => s.id === this.draggedHandle!.shapeId)
       if (!shape) return
 
-      const newShape = applyShapeHandleDrag(shape, this.draggedHandle.handleId, imagePoint)
-      this.editor.store.updateShape(page.id, newShape.id, newShape)
+      // For arrows, use CSS transform for smooth handle dragging
+      if (shape.type === 'arrow') {
+        if (this.draggedHandle.handleId === 'end') {
+          // Dragging the end point (x2, y2)
+          this.editor.setArrowEndpointTransform(shape.id, imagePoint.x, imagePoint.y)
+        } else {
+          // Dragging start point - update store directly (less common operation)
+          const newShape = applyShapeHandleDrag(shape, this.draggedHandle.handleId, imagePoint)
+          this.editor.store.updateShape(page.id, newShape.id, newShape)
+        }
+      } else {
+        // For other shapes, update store directly
+        const newShape = applyShapeHandleDrag(shape, this.draggedHandle.handleId, imagePoint)
+        this.editor.store.updateShape(page.id, newShape.id, newShape)
+      }
     }
   }
 
   override onPointerUp(_e: ToolPointerEvent): void {
-    if (this.state === 'dragging' || this.state === 'dragHandle') {
-      // Commit the move/resize
+    if (this.state === 'dragging') {
+      // Commit CSS transforms to actual store positions
+      const selectedShapes = this.editor.store.getSelectedShapes()
+      const page = this.editor.store.getActivePage()
+
+      if (page && this.startPoint) {
+        const imagePoint = this.editor.screenToImage(_e.point)
+        const deltaX = imagePoint.x - this.startPoint.x
+        const deltaY = imagePoint.y - this.startPoint.y
+
+        // Apply final positions to store
+        selectedShapes.forEach(shape => {
+          const initialPos = this.initialShapePositions.get(shape.id)
+          if (initialPos) {
+            this.moveShapeToPosition(shape, initialPos.x + deltaX, initialPos.y + deltaY)
+          }
+        })
+      }
+
+      // Clear all transforms after committing
+      this.editor.clearAllTransforms()
+      this.editor.commitTransaction()
+    } else if (this.state === 'dragHandle') {
+      // Commit arrow endpoint transform if dragging arrow handle
+      const page = this.editor.store.getActivePage()
+      if (page && this.draggedHandle && this.initialShapeState) {
+        const shape = page.shapes.find(s => s.id === this.draggedHandle!.shapeId)
+        if (shape && shape.type === 'arrow' && this.draggedHandle.handleId === 'end') {
+          const imagePoint = this.editor.screenToImage(_e.point)
+          // Commit final endpoint to store
+          this.editor.store.updateShape(page.id, shape.id, {
+            x2: imagePoint.x,
+            y2: imagePoint.y
+          })
+          // Defer clearing transform until after store update renders
+          const shapeIdToClean = shape.id
+          requestAnimationFrame(() => {
+            this.editor.clearShapeTransform(shapeIdToClean)
+          })
+        }
+      }
       this.editor.commitTransaction()
     }
 
@@ -199,17 +254,36 @@ export class SelectTool extends BaseTool {
         cy: targetY
       })
     } else if (shape.type === 'arrow') {
-      // For arrows, we need to move both endpoints by the same delta
-      const currentCenterX = (shape.x1 + shape.x2) / 2
-      const currentCenterY = (shape.y1 + shape.y2) / 2
-      const deltaX = targetX - currentCenterX
-      const deltaY = targetY - currentCenterY
-      this.editor.store.updateShape(page.id, shape.id, {
-        x1: shape.x1 + deltaX,
-        y1: shape.y1 + deltaY,
-        x2: shape.x2 + deltaX,
-        y2: shape.y2 + deltaY
-      })
+      // For arrows, use initial stored position to avoid reading stale state
+      const initialPos = this.initialShapePositions.get(shape.id)
+      if (initialPos && initialPos.x1 !== undefined && initialPos.y1 !== undefined && 
+          initialPos.x2 !== undefined && initialPos.y2 !== undefined) {
+        // Calculate delta from initial center to target center
+        const initialCenterX = initialPos.x
+        const initialCenterY = initialPos.y
+        const deltaX = targetX - initialCenterX
+        const deltaY = targetY - initialCenterY
+        
+        // Apply delta to initial endpoints (not current endpoints) to avoid compounding errors
+        this.editor.store.updateShape(page.id, shape.id, {
+          x1: initialPos.x1 + deltaX,
+          y1: initialPos.y1 + deltaY,
+          x2: initialPos.x2 + deltaX,
+          y2: initialPos.y2 + deltaY
+        })
+      } else {
+        // Fallback: use current shape state if initial position not available
+        const currentCenterX = (shape.x1 + shape.x2) / 2
+        const currentCenterY = (shape.y1 + shape.y2) / 2
+        const deltaX = targetX - currentCenterX
+        const deltaY = targetY - currentCenterY
+        this.editor.store.updateShape(page.id, shape.id, {
+          x1: shape.x1 + deltaX,
+          y1: shape.y1 + deltaY,
+          x2: shape.x2 + deltaX,
+          y2: shape.y2 + deltaY
+        })
+      }
     } else if (shape.type === 'text') {
       this.editor.store.updateShape(page.id, shape.id, {
         x: targetX,

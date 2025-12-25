@@ -10,6 +10,14 @@ import { AnnotationCanvas } from './lib/renderer/SvgRenderer'
 import { Toolbar } from './components/Toolbar'
 import { TextInput } from './components/TextInput'
 
+// Memoize AnnotationCanvas to prevent re-renders when App re-renders
+// Only re-render if store or editor instance changes (which should never happen)
+const MemoizedAnnotationCanvas = memo(AnnotationCanvas, (prevProps, nextProps) => {
+  return prevProps.store === nextProps.store && prevProps.editor === nextProps.editor
+})
+
+MemoizedAnnotationCanvas.displayName = 'MemoizedAnnotationCanvas'
+
 /**
  * Phase 5 App
  * Demonstrates tool state machines and editor integration
@@ -21,29 +29,19 @@ function App() {
   // Subscribe ONLY to page changes (not shape changes) to detect when pages are added
   // We need this to re-render when a page is first added
   const doc = useStore(store)
-  const activePageId = doc.activePageId
-  const pagesCount = doc.pages.length
-  
+
   // Get active page - this will update when activePageId changes
   const activePage = store.getActivePage()
   const selectedShapes = store.getSelectedShapes()
   const canInteract = canInteractWithShapes(store)
   const editingTextId = editor.getEditingTextId()
-  const editingTextShape = editingTextId 
+  const editingTextShape = editingTextId
     ? activePage?.shapes.find(s => s.id === editingTextId && s.type === 'text')
     : null
-  
-  // Debug: Log when pages change
-  console.log('App render', {
-    activePageId,
-    pagesCount,
-    hasActivePage: !!activePage,
-    hasImage: !!activePage?.image
-  })
 
   return (
-    <div 
-      style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}
+    <div
+      style={{ padding: '2rem', width: '1200px', maxWidth: '100%', margin: '0 auto' }}
       onKeyDown={(e) => editor.handleKeyboardEvent(e)}
       onKeyUp={(e) => editor.handleKeyboardEvent(e)}
     >
@@ -72,9 +70,9 @@ function App() {
           <p>Current Tool: {editor.getCurrentTool()}</p>
           
           {/* Annotation Canvas with SVG renderer */}
-          <div style={{ marginTop: '1rem', position: 'relative' }}>
-            <AnnotationCanvas store={store} editor={editor} />
-            
+          <div style={{ marginTop: '1rem', position: 'relative', width: '100%' }}>
+            <MemoizedAnnotationCanvas store={store} editor={editor} />
+
             {/* Text input overlay for editing text shapes */}
             {editingTextShape && editingTextShape.type === 'text' && (
               <TextInput editor={editor} shape={editingTextShape} />

@@ -57,19 +57,21 @@ export function ImageUpload({ store }: ImageUploadProps) {
   }
 
   return (
-    <div>
+    <div style={{ width: '100%' }}>
       <div
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         style={{
+          width: '100%',
           border: `2px dashed ${isDragging ? '#646cff' : '#ccc'}`,
           borderRadius: '8px',
           padding: '2rem',
           textAlign: 'center',
           backgroundColor: isDragging ? '#f0f0ff' : '#fafafa',
           transition: 'all 0.2s',
-          cursor: 'pointer'
+          cursor: 'pointer',
+          boxSizing: 'border-box'
         }}
       >
         <input

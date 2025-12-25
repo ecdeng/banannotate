@@ -29,6 +29,7 @@ function createEmptyDocument(): Document {
 export class BanannotateStore {
   private state: Document = createEmptyDocument()
   private listeners = new Set<() => void>()
+  private notificationScheduled = false
 
   /**
    * Subscribe to store changes (for useSyncExternalStore)
@@ -46,9 +47,17 @@ export class BanannotateStore {
 
   /**
    * Notify all subscribers of state changes
+   * Batches notifications using requestAnimationFrame to prevent multiple re-renders
+   * within the same frame
    */
   private notify(): void {
-    this.listeners.forEach(listener => listener())
+    if (!this.notificationScheduled) {
+      this.notificationScheduled = true
+      requestAnimationFrame(() => {
+        this.notificationScheduled = false
+        this.listeners.forEach(listener => listener())
+      })
+    }
   }
 
   // ========== Page Operations ==========

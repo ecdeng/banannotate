@@ -25,6 +25,17 @@ export class Editor {
   private canvasBounds: { x: number; y: number; width: number; height: number } | null = null
   private imageDisplayBounds: { x: number; y: number; width: number; height: number } | null = null
 
+  // CSS Transform system for smooth dragging (GPU-accelerated, no layout thrashing)
+  // Maps shapeId -> transform data (translate, scale, or arrow endpoint)
+  private activeTransforms = new Map<string, {
+    dx?: number
+    dy?: number
+    scale?: number
+    // For arrows during creation/handle drag - override endpoint position
+    arrowEndpoint?: { x2: number; y2: number }
+  }>()
+  private transformListeners = new Set<() => void>()
+
   // Tool instances
   private selectTool: SelectTool
   private circleTool: CircleTool
@@ -360,6 +371,79 @@ export class Editor {
   commitTransaction(): void {
     this.transactionActive = false
     // Full undo/redo will be implemented in Phase 8
+  }
+
+  // ========== CSS Transform System for Smooth Dragging ==========
+
+  /**
+   * Set CSS transform for a shape (used during drag for GPU-accelerated rendering)
+   * Does NOT update the store - only applies visual transform
+   */
+  setShapeTransform(shapeId: string, dx: number, dy: number, scale?: number): void {
+    const transform: { dx?: number; dy?: number; scale?: number; arrowEndpoint?: { x2: number; y2: number } } = {}
+    if (dx !== 0 || dy !== 0) {
+      transform.dx = dx
+      transform.dy = dy
+    }
+    if (scale !== undefined && scale !== 1) {
+      transform.scale = scale
+    }
+    this.activeTransforms.set(shapeId, transform)
+    this.notifyTransformListeners()
+  }
+
+  /**
+   * Set arrow endpoint transform (for smooth arrow creation/editing)
+   * Does NOT update the store - only applies visual transform
+   */
+  setArrowEndpointTransform(shapeId: string, x2: number, y2: number): void {
+    this.activeTransforms.set(shapeId, { arrowEndpoint: { x2, y2 } })
+    this.notifyTransformListeners()
+  }
+
+  /**
+   * Get active transform for a shape
+   */
+  getShapeTransform(shapeId: string): { dx?: number; dy?: number; scale?: number; arrowEndpoint?: { x2: number; y2: number } } | null {
+    return this.activeTransforms.get(shapeId) || null
+  }
+
+  /**
+   * Clear transform for a specific shape
+   */
+  clearShapeTransform(shapeId: string): void {
+    this.activeTransforms.delete(shapeId)
+    this.notifyTransformListeners()
+  }
+
+  /**
+   * Clear all active transforms
+   */
+  clearAllTransforms(): void {
+    this.activeTransforms.clear()
+    this.notifyTransformListeners()
+  }
+
+  /**
+   * Get all active transforms (for rendering)
+   */
+  getAllTransforms(): Map<string, { dx?: number; dy?: number; scale?: number; arrowEndpoint?: { x2: number; y2: number } }> {
+    return new Map(this.activeTransforms)
+  }
+
+  /**
+   * Subscribe to transform changes
+   */
+  subscribeToTransforms(listener: () => void): () => void {
+    this.transformListeners.add(listener)
+    return () => this.transformListeners.delete(listener)
+  }
+
+  /**
+   * Notify all transform listeners (triggers re-render)
+   */
+  private notifyTransformListeners(): void {
+    this.transformListeners.forEach(listener => listener())
   }
 }
 
